@@ -1,0 +1,16 @@
+# MSVC build intermediates
+*.obj
+*.exp
+*.lib
+*.pdb
+*.ilk
+*.idb
+*.ipdb
+
+# Archives
+*.zip
+*.7z
+
+# OS
+Thumbs.db
+.DS_Store

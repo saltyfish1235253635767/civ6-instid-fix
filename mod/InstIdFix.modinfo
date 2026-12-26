@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Mod id="a05d7882-a487-433d-8da3-dfbb65f2e29c" version="7">
+  <Properties>
+    <Name>LOC_INSTIDFIX_MOD_NAME</Name>
+    <Description>LOC_INSTIDFIX_MOD_DESCRIPTION</Description>
+    <Teaser>LOC_INSTIDFIX_MOD_TEASER</Teaser>
+    <Authors>Koren_Nova</Authors>
+    <CompatibleVersions>1.2,2.0</CompatibleVersions>
+  </Properties>
+  <FrontEndActions>
+    <UpdateDatabase id="InstIdFix_Config">
+      <Properties>
+        <LoadOrder>1</LoadOrder>
+      </Properties>
+      <File>Config/InstIdFix_Config.sql</File>
+    </UpdateDatabase>
+  </FrontEndActions>
+  <InGameActions>
+    <ImportFiles id="InstIdFix_ImportDll">
+      <File>Binaries/Win64/c6se/InstIdFix.dll</File>
+    </ImportFiles>
+  </InGameActions>
+  <LocalizedText>
+    <Text id="LOC_INSTIDFIX_MOD_NAME">
+      <en_US>instId Fix · Multiplayer Desync Patch</en_US>
+      <zh_Hans_CN>instId 修复 · 联机不同步补丁</zh_Hans_CN>
+    </Text>
+    <Text id="LOC_INSTIDFIX_MOD_TEASER">
+      <en_US>Fixes multiplayer turn desync caused by non-deterministic dynamic-modifier instance IDs (instId).</en_US>
+      <zh_Hans_CN>修复动态修饰符实例 ID（instId）非确定导致的联机回合不同步。</zh_Hans_CN>
+    </Text>
+    <Text id="LOC_INSTIDFIX_MOD_DESCRIPTION">
+      <en_US>Root cause: when registering a dynamic modifier, the engine writes its instance ID (instId) as a non-deterministic value that varies with ASLR and differs between host and client, causing the district production percentage bonus to diverge after mounting, and AI decisions to behave unexpectedly.[NEWLINE][NEWLINE]Fix: read-side bypass at the three points that read instId (registration, creation, serialization) — these originally read the corrupted non-deterministic instId directly and now read a globally maintained deterministic sequence instead; plus a write-side patch restores the deterministic value at the overwrite site. Together this stabilizes instId into a deterministic incrementing sequence and eliminates host/client divergence.[NEWLINE][NEWLINE]Note: all multiplayer participants must enable this patch; compatible with the "64-bit mod".</en_US>
+      <zh_Hans_CN>问题根源：引擎在登记动态修饰符时，把实例 ID（instId）误写成一个非确定、随 ASLR 变化的值，主客机各不相同，导致区域生产力加成（百分比）在挂载后主客机数据存在不一致，以及 AI 决策出现混乱不合预期等问题。[NEWLINE][NEWLINE]修复方式：在「登记、创建、序列化」三个读取 instId 的位置做读处绕开——这三处原本都直接读被污染成非确定大数的 instId，本补丁统一改为读取全局维护的确定性序号；同时在写侧把覆盖点改回确定性序号。双管齐下把 instId 稳定为确定性递增序号，消除主客机分叉。[NEWLINE][NEWLINE]使用须知：联机双方均需启用本补丁；与「64 位化 mod」兼容。</zh_Hans_CN>
+    </Text>
+  </LocalizedText>
+  <Files>
+    <File>Config/InstIdFix_Config.sql</File>
+    <File>Binaries/Win64/GameCore_XP2_InstIdFix_FinalRelease.dll</File>
+    <File>Binaries/Win64/c6se/InstIdFix.dll</File>
+  </Files>
+</Mod>
