@@ -12,13 +12,9 @@ When registering a dynamic modifier, the engine writes its instance ID (instId) 
 
 ## 修复方式 / Fix
 
-- **读处绕开三处**（登记 / 创建 / 序列化）：这三处原本都直接读被污染成非确定大数的 instId，现统一改为读取全局维护的确定性序号。
-- **写侧修复（Patch A/B）**：把覆盖点写 `+0xe8` 改回确定性序号。
-- 双管齐下把 instId 稳定为确定性递增序号，消除主客机分叉。
+- **写侧修复（Patch A/B）**：在动态修饰符登记入口，把覆盖点写 `+0xe8` 改回确定性序号，从源头把 instId 稳定为确定性递增序号，消除主客机分叉。
 
-- **Three read-side bypasses** (registration / creation / serialization): these originally read the corrupted non-deterministic instId directly, and now read a globally maintained deterministic sequence instead.
-- **Write-side patch (Patch A/B)**: restores the deterministic value at the `+0xe8` overwrite site.
-- Together they stabilize instId into a deterministic incrementing sequence and eliminate host/client divergence.
+- **Write-side patch (Patch A/B)**: at the dynamic-modifier registration entry, restores the deterministic value at the `+0xe8` overwrite site, stabilizing instId into a deterministic incrementing sequence and eliminating host/client divergence.
 
 ## 安装 / Install
 
