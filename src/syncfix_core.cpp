@@ -22,23 +22,11 @@ struct PatternDef {
 
 
 enum GameCorePatternIdx {
-    kGcDmInstId8 = 0,
-    kGcInstIdFix,
-    kGcMIdSerialize,
-    kGcDmInstIdWriteFix,
+    kGcDmInstIdWriteFix = 0,
 };
 
 static const PatternDef kGameCorePatterns[kGameCorePatternCount] = {
-    // 登记实例读 instId（0x97556C mov edx,[rdi+0xe8]）→ 读全局序号 g_curInstId
-    {"GC_DM_InstId8", 0x0C,
-     "48 8D 8F 38 01 00 00 E8 ?? ?? ?? ?? 8B 97 E8 00 00 00 48 8B 08 48 8B 01 FF 50 50"},
-    // 管理器计数器读处修复（0x945B89 mov edx,[r15+0xb0] → 读全局序号，绕开所有覆盖点）— 唯一
-    {"GC_InstIdFix", 0,
-     "41 8B 97 B0 00 00 00 4C 89 A4 24 70 01 00 00 8D 42 01 41 89 87 B0 00 00 00"},
-    // m_id 序列化（FUN_1804C4020，序列化 param_1+0x10=+0xe8 4 字节）→ 入口写 g_curInstId，让归档键读稳定序号 — 唯一
-    {"GC_MIdSerialize", 0,
-     "40 53 48 83 EC 50 33 C0 48 C7 44 24 20 FF FF FF FF 48 8B DA 48 89 44 24 38 48 89 44 24 40 4C 8D 41 10 48 8B 02 41 B9 04 00 00 00"},
-    // 09 号登记入口（FUN_1809754f0）→ 两段 patch 修 instId 生成点（call 前存序号到 r12，return 点写回 +0xe8）— 唯一
+    // 09 号登记入口（FUN_1809754f0）→ 两段 patch 修 instId 生成点（call 前存序号到 r12，return 点写回 +0xe8）
     {"DmRegister_InstIdFix", 0,
      "48 89 5C 24 18 89 54 24 10 57 48 83 EC 20 44 0F B6 44 24 30 48 8D 54 24 38 48 8B F9 48 81 C1 D8 00 00 00 E8 48 45 95 FF"},
 };
@@ -54,13 +42,6 @@ HMODULE        g_failedGameCoreMod       = nullptr;
 
 std::atomic<bool> g_installAttempted{false};
 std::atomic<bool> g_installSucceeded{false};
-
-
-// 管理器计数器的稳定序号（替代被覆盖的 [r15+0xb0]）
-static volatile uint32_t g_instIdSeq = 1;   // 从 1 起，避免 0 被当成无效
-static volatile uint32_t g_curInstId = 0;   // 当前 modifier 的序号（创建时存下，登记时读，避免 g_instIdSeq 错位）
-
-
 
 
 
@@ -384,69 +365,6 @@ bool InstallGameCoreFixesIfNeeded() {
     StubBuilder sb{stubPage, 0, 0x1000};
 #define LOG_STUB(name) LogInfo("STUB_OFF: %s @ +0x%zX", name, sb.pos)
 
-    // 13) 登记实例读 instId（0x97556C mov edx,[rdi+0xe8]）→ 读全局序号 g_curInstId
-    sb.align16();
-    const uint8_t* stubInstId8 = sb.cur();
-    LOG_STUB("InstId8");
-    {
-        const uint8_t* site = textBase + gcr.offsets[kGcDmInstId8];  // 已含 targetOffset 0x0C
-        const uint8_t fix1[] = {
-            0x8B, 0x97, 0xE8, 0x00, 0x00, 0x00,  // mov edx, [rdi+0xe8]  (偷的字节)
-            0x49, 0xBA,                            // mov r10, imm64（&g_curInstId）
-        };
-        const uint8_t fix2[] = {
-            0x41, 0x8B, 0x12,                      // mov edx, [r10]（edx = g_curInstId，覆盖被污染 +0xe8）
-        };
-        sb.emit(fix1);
-        sb.emitU64(reinterpret_cast<uint64_t>(&g_curInstId));
-        sb.emit(fix2);
-        sb.emitRel32Branch(0xE9, site + 6);
-    }
-
-
-    // 16) 管理器计数器读处修复：0x945B89 mov edx,[r15+0xb0] → 读全局序号
-    sb.align16();
-    const uint8_t* stubInstIdFix = sb.cur();
-    LOG_STUB("InstIdFix");
-    {
-        const uint8_t* site = textBase + gcr.offsets[kGcInstIdFix];  // = 0x945B89
-        const uint8_t code1[] = { 0x48, 0xB8 };  // mov rax, imm64（&g_instIdSeq）
-        const uint8_t code2[] = {
-            0x8B, 0x10,  // mov edx, [rax]（读 g_instIdSeq）
-            0x49, 0xBA,  // mov r10, imm64（&g_curInstId）
-        };
-        const uint8_t code3[] = {
-            0x41, 0x89, 0x12,  // mov [r10], edx（g_curInstId = 当前序号）
-            0xF0, 0xFF, 0x00,  // lock inc dword [rax]（线程安全自增）
-        };
-        sb.emit(code1);
-        sb.emitU64(reinterpret_cast<uint64_t>(&g_instIdSeq));
-        sb.emit(code2);
-        sb.emitU64(reinterpret_cast<uint64_t>(&g_curInstId));
-        sb.emit(code3);
-        sb.emitRel32Branch(0xE9, site + 7);  // jmp 0x945B90
-    }
-
-    // 17) m_id 序列化（93 号 FUN_1804C4020）：入口写 +0xe8 = g_curInstId，让归档键读稳定序号
-    sb.align16();
-    const uint8_t* stubMIdSerialize = sb.cur();
-    LOG_STUB("MIdSerialize");
-    {
-        const uint8_t* site = textBase + gcr.offsets[kGcMIdSerialize];  // = 0x4C4020
-        const uint8_t code1[] = {
-            0x49, 0xBA,  // mov r10, imm64（&g_curInstId）
-        };
-        const uint8_t code2[] = {
-            0x41, 0x8B, 0x02,  // mov eax, [r10]（eax = g_curInstId）
-            0x89, 0x41, 0x10,  // mov [rcx+0x10], eax（+0xe8 = g_curInstId）
-        };
-        sb.emitBytes(site, 6);  // 偷的字节：push rbx + sub rsp,0x50
-        sb.emit(code1);
-        sb.emitU64(reinterpret_cast<uint64_t>(&g_curInstId));
-        sb.emit(code2);
-        sb.emitRel32Branch(0xE9, site + 6);  // jmp 0x4C4026
-    }
-
     // 21) instId 生成点修复 Patch A：call FUN_1802c9a60 前存序号到 r12（callee-saved，跨 call 保留）
     sb.align16();
     const uint8_t* stubInstIdSave = sb.cur();
@@ -489,17 +407,14 @@ bool InstallGameCoreFixesIfNeeded() {
 
 
     bool ok = true;
-    ok &= PatchJmpRel32(textBase + gcr.offsets[kGcDmInstId8], 6, stubInstId8);
-    ok &= PatchJmpRel32(textBase + gcr.offsets[kGcInstIdFix], 7, stubInstIdFix);
-    ok &= PatchJmpRel32(textBase + gcr.offsets[kGcMIdSerialize], 6, stubMIdSerialize);
     ok &= PatchJmpRel32(textBase + gcr.offsets[kGcDmInstIdWriteFix] + 28, 7,  stubInstIdSave);
     ok &= PatchJmpRel32(textBase + gcr.offsets[kGcDmInstIdWriteFix] + 40, 22, stubInstIdWrite);
 
     if (ok) {
         g_patchedGameCoreMod = gcMod;
-        g_patchedGameCoreSentinel = textBase + gcr.offsets[kGcMIdSerialize];
+        g_patchedGameCoreSentinel = textBase + gcr.offsets[kGcDmInstIdWriteFix] + 28;
         g_failedGameCoreMod = nullptr;
-        LogInfo("SUCCESS: instId read-bypass + write-fix installed @ %p (trampolines=%zu bytes @ %p).",
+        LogInfo("SUCCESS: instId write-fix installed @ %p (trampolines=%zu bytes @ %p).",
                 gcMod, sb.pos, stubPage);
     } else {
         LogInfo("ERROR: One or more GameCore_XP2 patch writes failed @ %p!", gcMod);

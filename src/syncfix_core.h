@@ -19,7 +19,7 @@ bool InstallGameCoreFixesIfNeeded();
 // Log a formatted line to %LOCALAPPDATA%\Firaxis Games\Sid Meier's Civilization VI\Logs\InstIdFix.log.
 void LogInfo(const char* fmt, ...);
 
-constexpr int kGameCorePatternCount = 4;
+constexpr int kGameCorePatternCount = 1;
 
 struct GameCoreTargets {
     const uint8_t* textBase = nullptr;
