@@ -365,32 +365,30 @@ bool InstallGameCoreFixesIfNeeded() {
     StubBuilder sb{stubPage, 0, 0x1000};
 #define LOG_STUB(name) LogInfo("STUB_OFF: %s @ +0x%zX", name, sb.pos)
 
-    // 21) instId 生成点修复 Patch A：call FUN_1802c9a60 前存序号到 r12（callee-saved，跨 call 保留）
+    // 21) instId 生成点修复 Patch A：无栈偏移版——序号已被 prologue 存到 [S+0x10]，
+    //     这里只重放 add rcx,0xd8，不 push r12/sub rsp（保持 call 时 rsp 与原版一致，避免触发读档反序列化的栈布局敏感 bug）
     sb.align16();
     const uint8_t* stubInstIdSave = sb.cur();
     LOG_STUB("InstIdSave");
     {
         const uint8_t* site = textBase + gcr.offsets[kGcDmInstIdWriteFix] + 28;  // = 0x97550C（add rcx,0xd8）
         const uint8_t fix[] = {
-            0x41, 0x52,                                // push r12（保存 callee-saved，跨 call 不破坏）
-            0x48, 0x83, 0xEC, 0x08,                    // sub rsp, 0x8（对齐，rsp = S-0x40，%16=0）
-            0x44, 0x8B, 0x64, 0x24, 0x48,              // mov r12d, [rsp+0x48]（= prologue 存的序号，非 edx——edx 已被 lea rdx 改成地址）
             0x48, 0x81, 0xC1, 0xD8, 0x00, 0x00, 0x00,  // add rcx, 0xd8（重放）
         };
         sb.emit(fix);
         sb.emitRel32Branch(0xE9, site + 7);             // jmp 0x975513（call）
     }
 
-    // 22) instId 生成点修复 Patch B：return 点写回 +0xe8 = r12d + 验证日志
+    // 22) instId 生成点修复 Patch B：无栈偏移版——从 [rsp+0x38]=[S+0x10] 读 prologue 存的序号，
+    //     用 caller-saved 的 r8 传递，写回 +0xe8，不 add rsp/pop r12
     sb.align16();
     const uint8_t* stubInstIdWrite = sb.cur();
     LOG_STUB("InstIdWrite");
     {
         const uint8_t* site = textBase + gcr.offsets[kGcDmInstIdWriteFix] + 40;  // = 0x975518（or eax,-1）
         const uint8_t core[] = {
-            0x44, 0x89, 0xA7, 0xE8, 0x00, 0x00, 0x00,  // mov [rdi+0xe8], r12d（写回序号）
-            0x48, 0x83, 0xC4, 0x08,                    // add rsp, 0x8（恢复 Patch A 的 sub 0x8）
-            0x41, 0x5A,                                // pop r12（恢复 callee-saved r12）
+            0x44, 0x8B, 0x44, 0x24, 0x38,              // mov r8d, [rsp+0x38]（读序号 [S+0x10]）
+            0x44, 0x89, 0x87, 0xE8, 0x00, 0x00, 0x00,  // mov [rdi+0xe8], r8d（写 +0xe8 = 序号）
             0x83, 0xC8, 0xFF,                          // or eax, -1（重放①）
             0x48, 0x8D, 0x4F, 0x48,                    // lea rcx, [rdi+0x48]（重放②）
             0x66, 0x89, 0x44, 0x24, 0x30,              // mov [rsp+0x30], ax（重放③）
